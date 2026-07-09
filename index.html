@@ -237,15 +237,23 @@
         // 위키백과 API 연동
         async function fetchWikipedia(year) {
             wikiContentDiv.innerHTML = "<p class='text-gray-400 animate-pulse'>그해 역사적 사건을 위키백과에서 검색하는 중...</p>";
-            const url = `https://ko.wikipedia.org/api/rest_v1/page/summary/${year}년`;
+            // 'exchars'를 늘려 더 많은 텍스트를 가져오도록 수정
+            const url = `https://ko.wikipedia.org/api/rest_v1/page/summary/${year}년?exchars=1500`;
             try {
                 const response = await fetch(url);
                 if (!response.ok) throw new Error();
                 const data = await response.json();
+                
+                // 줄바꿈이 포함된 텍스트를 보존하기 위해 whitespace-pre-line 사용
                 wikiContentDiv.innerHTML = `
-                    <p class="font-semibold text-blue-900 mb-1">📌 ${year}년 개요:</p>
-                    <p class="text-gray-700 leading-relaxed">${data.extract}</p>
-                    <a href="${data.content_urls.desktop.page}" target="_blank" class="text-xs text-blue-500 hover:underline inline-block mt-1">위키백과 전체보기 →</a>
+                    <p class="font-semibold text-blue-900 mb-2">📌 ${year}년 개요:</p>
+                    <p class="text-gray-700 leading-relaxed whitespace-pre-line text-sm">${data.extract}</p>
+                    <div class="mt-4 pt-2 border-t border-gray-100">
+                        <a href="${data.content_urls.desktop.page}" target="_blank" 
+                           class="inline-block bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors">
+                           위키백과에서 자세히 보기 →
+                        </a>
+                    </div>
                 `;
             } catch {
                 wikiContentDiv.innerHTML = `<p class="text-gray-400">${year}년의 오픈 역사 요약 정보를 가져오지 못했습니다.</p>`;
