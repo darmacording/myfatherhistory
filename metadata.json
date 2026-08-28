@@ -1,0 +1,8 @@
+{
+  "name": "내 나이때 나의 아버지",
+  "description": "구글 시트 실시간 편집 및 역사 동기화 대시보드",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

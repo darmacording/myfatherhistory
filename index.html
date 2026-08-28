@@ -92,12 +92,28 @@
         </div>
 
         <!-- 위키백과 실시간 역사 검색 -->
-        <section class="bg-white p-6 rounded-xl border border-gray-200 shadow-xs">
-            <div class="border-b border-gray-100 pb-3 mb-4 flex justify-between items-center">
-                <h3 class="font-bold text-lg text-gray-900 flex items-center gap-2">🌐 그해 국내외 주요 사건 (위키백과 실시간)</h3>
-                <span class="text-xs text-gray-400">자동 검색 연동</span>
+        <section id="wikiSection" class="bg-white p-6 rounded-xl border border-gray-200 shadow-xs">
+            <div class="border-b border-gray-100 pb-4 mb-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                    <h3 class="font-bold text-lg text-gray-900 flex items-center gap-2">
+                        <span>🌐</span>
+                        <span><span id="wikiYearBadge" class="text-blue-600">1997</span>년 국내외 주요 역사 및 사건</span>
+                    </h3>
+                    <p class="text-xs text-gray-500 mt-1">위키백과 실시간 데이터를 바탕으로 그해 발생한 굵직한 역사적 사건들을 요약 제공합니다.</p>
+                </div>
+                <div id="wikiMetaBadges" class="flex items-center gap-2">
+                    <span id="wikiTotalCountBadge" class="text-xs font-semibold px-2.5 py-1 bg-blue-50 text-blue-700 rounded-full">로딩 중...</span>
+                </div>
             </div>
-            <div id="wikiContent" class="text-gray-600 leading-relaxed max-h-[300px] overflow-y-auto space-y-2 pr-2 text-sm">연도를 선택해 주세요.</div>
+
+            <div id="wikiContent" class="space-y-6">
+                <!-- 로딩 스켈레톤 -->
+                <div class="animate-pulse space-y-4 py-4">
+                    <div class="h-4 bg-gray-200 rounded w-1/3"></div>
+                    <div class="h-16 bg-gray-100 rounded-lg"></div>
+                    <div class="h-24 bg-gray-100 rounded-lg"></div>
+                </div>
+            </div>
         </section>
     </main>
 
@@ -110,6 +126,9 @@
         let familyData = {};
         let isEditMode = false;
         let selectedYear = 1997;
+        let currentWikiData = null;
+        let activeWikiFilter = 'all'; // 'all' | 'event' | 'culture'
+        let wikiSearchQuery = '';
 
         // DOM 캐싱
         const slider = document.getElementById('ageSlider');
@@ -121,6 +140,8 @@
         const fatherEventDiv = document.getElementById('fatherEvent');
         const myEventDiv = document.getElementById('myEvent');
         const wikiContentDiv = document.getElementById('wikiContent');
+        const wikiYearBadge = document.getElementById('wikiYearBadge');
+        const wikiTotalCountBadge = document.getElementById('wikiTotalCountBadge');
         const editSection = document.getElementById('editSection');
 
         async function init() {
@@ -153,6 +174,7 @@
             input.value = fatherAge;
             sliderValue.innerText = fatherAge;
             targetYearText.innerText = selectedYear;
+            if (wikiYearBadge) wikiYearBadge.innerText = selectedYear;
             
             fatherAgeBadge.innerText = `${fatherAge}세`;
             myAgeBadge.innerText = myAge >= 0 ? `${myAge}세` : "태어나기 전";
@@ -200,9 +222,8 @@
             familyData[selectedYear].my_event = document.getElementById('editMyEvent').value;
 
             // 구글 시트 구조에 맞게 복원 (Apps Script doPost가 받을 데이터 포맷 생성)
-            // 1947년부터 2030년까지 혹은 뭉쳐진 전체 데이터를 배열로 변환
             const startYear = 1947;
-            const endYear = 2030; // 탐색할 최대 연도 바운더리
+            const endYear = 2030;
             const dataArray = [];
 
             for(let y = startYear; y <= endYear; y++) {
@@ -214,10 +235,9 @@
             }
 
             try {
-                // GAS 웹앱은 POST 요청 시 CORS 규칙으로 인해 no-cors를 쓰는 경우가 많지만 JSON 반환을 받기 위해 일반 fetch 시도
                 const response = await fetch(GOOGLE_SCRIPT_URL, {
                     method: 'POST',
-                    mode: 'no-cors', // 구조상 릴레이를 위해 no-cors 설정이 안전함
+                    mode: 'no-cors',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ data: dataArray })
                 });
@@ -234,30 +254,248 @@
             }
         }
 
-        // 위키백과 API 연동
+        // 위키백과 실시간 연도별 상세 역사 데이터 로드
         async function fetchWikipedia(year) {
-            wikiContentDiv.innerHTML = "<p class='text-gray-400 animate-pulse'>그해 역사적 사건을 위키백과에서 검색하는 중...</p>";
-            // 'exchars'를 늘려 더 많은 텍스트를 가져오도록 수정
-            const url = `https://ko.wikipedia.org/api/rest_v1/page/summary/${year}년?exchars=1500`;
+            wikiContentDiv.innerHTML = `
+                <div class="py-8 text-center text-gray-500">
+                    <div class="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-500 border-t-transparent mb-3"></div>
+                    <p class="text-sm font-medium">${year}년의 굵직한 역사적 사건들을 위키백과에서 분석 중입니다...</p>
+                </div>
+            `;
+            if (wikiTotalCountBadge) wikiTotalCountBadge.innerText = '불러오는 중...';
+
             try {
-                const response = await fetch(url);
-                if (!response.ok) throw new Error();
+                // 1. 서버 전용 위키백과 사건 분석 API 호출
+                const response = await fetch(`/api/wiki-events/${year}`);
+                if (!response.ok) throw new Error('API Error');
                 const data = await response.json();
+                currentWikiData = data;
+                renderWikiDashboard(data);
+            } catch (err) {
+                console.warn('서버 API 실패, 위키백과 직접 연동 시도:', err);
+                // 클라이언트 사이드 직접 폴백
+                await fetchWikipediaClientFallback(year);
+            }
+        }
+
+        // 클라이언트 직접 파싱 폴백
+        async function fetchWikipediaClientFallback(year) {
+            try {
+                const parseUrl = `https://ko.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(year + '년')}&prop=text&format=json&origin=*`;
+                const summaryUrl = `https://ko.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(year + '년')}`;
+
+                const [pRes, sRes] = await Promise.all([
+                    fetch(parseUrl).then(r => r.json()).catch(() => null),
+                    fetch(summaryUrl).then(r => r.json()).catch(() => null)
+                ]);
+
+                let summary = sRes?.extract || `${year}년 역사 기록입니다.`;
+                let html = pRes?.parse?.text?.['*'] || '';
                 
-                // 줄바꿈이 포함된 텍스트를 보존하기 위해 whitespace-pre-line 사용
+                // 간단한 클라이언트 파싱
+                const parser = new DOMParser();
+                const doc = parser.parseFromString(html, 'text/html');
+                const listItems = Array.from(doc.querySelectorAll('li')).map(li => li.textContent.trim()).filter(t => t.length > 8);
+
+                const events = listItems.slice(0, 30).map(t => {
+                    const match = t.match(/^((?:\d+월(?:\s*\d+일)?|\d+월|\d+일))\s*(?:[-–—:]|\s)\s*(.+)$/);
+                    return {
+                        date: match ? match[1] : '',
+                        text: match ? match[2] : t,
+                        fullText: t
+                    };
+                });
+
+                const data = {
+                    year,
+                    summary,
+                    pageUrl: `https://ko.wikipedia.org/wiki/${encodeURIComponent(year + '년')}`,
+                    highlights: events.slice(0, 5).map(e => ({ ...e, type: '주요 사건' })),
+                    events,
+                    culture: [],
+                    totalCount: events.length
+                };
+                currentWikiData = data;
+                renderWikiDashboard(data);
+            } catch (e) {
                 wikiContentDiv.innerHTML = `
-                    <p class="font-semibold text-blue-900 mb-2">📌 ${year}년 개요:</p>
-                    <p class="text-gray-700 leading-relaxed whitespace-pre-line text-sm">${data.extract}</p>
-                    <div class="mt-4 pt-2 border-t border-gray-100">
-                        <a href="${data.content_urls.desktop.page}" target="_blank" 
-                           class="inline-block bg-blue-600 text-white text-xs font-bold px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors">
-                           위키백과에서 자세히 보기 →
-                        </a>
+                    <div class="py-6 text-center text-gray-400 bg-gray-50 rounded-lg">
+                        <p class="text-sm">${year}년의 위키백과 역사 정보를 불러오지 못했습니다.</p>
+                        <a href="https://ko.wikipedia.org/wiki/${year}년" target="_blank" class="inline-block mt-3 text-xs text-blue-600 underline">위키백과에서 ${year}년 직접 검색하기 →</a>
                     </div>
                 `;
-            } catch {
-                wikiContentDiv.innerHTML = `<p class="text-gray-400">${year}년의 오픈 역사 요약 정보를 가져오지 못했습니다.</p>`;
+                if (wikiTotalCountBadge) wikiTotalCountBadge.innerText = '0건';
             }
+        }
+
+        // 위키백과 결과 렌더링 함수
+        function renderWikiDashboard(data) {
+            const totalCount = data.totalCount || ((data.events?.length || 0) + (data.culture?.length || 0));
+            if (wikiTotalCountBadge) {
+                wikiTotalCountBadge.innerText = totalCount > 0 ? `기록된 역사 ${totalCount}건` : '기록 요약';
+            }
+
+            const highlights = data.highlights || [];
+            const events = data.events || [];
+            const culture = data.culture || [];
+
+            // 필터링 적용된 목록 계산
+            let displayList = [];
+            if (activeWikiFilter === 'all') {
+                displayList = [
+                    ...events.map(e => ({ ...e, category: '🏛️ 정세·사건', badgeClass: 'bg-blue-50 text-blue-700 border-blue-200' })),
+                    ...culture.map(c => ({ ...c, category: '🎭 사회·문화', badgeClass: 'bg-purple-50 text-purple-700 border-purple-200' }))
+                ];
+            } else if (activeWikiFilter === 'event') {
+                displayList = events.map(e => ({ ...e, category: '🏛️ 정세·사건', badgeClass: 'bg-blue-50 text-blue-700 border-blue-200' }));
+            } else if (activeWikiFilter === 'culture') {
+                displayList = culture.map(c => ({ ...c, category: '🎭 사회·문화', badgeClass: 'bg-purple-50 text-purple-700 border-purple-200' }));
+            }
+
+            if (wikiSearchQuery.trim()) {
+                const q = wikiSearchQuery.trim().toLowerCase();
+                displayList = displayList.filter(item => 
+                    (item.text && item.text.toLowerCase().includes(q)) || 
+                    (item.date && item.date.toLowerCase().includes(q))
+                );
+            }
+
+            // 하이라이트 섹션 HTML 생성
+            let highlightsHtml = '';
+            if (highlights.length > 0) {
+                highlightsHtml = `
+                    <div class="bg-gradient-to-br from-blue-50/70 to-indigo-50/50 border border-blue-200/80 rounded-xl p-5 shadow-2xs">
+                        <div class="flex items-center justify-between mb-3">
+                            <h4 class="font-bold text-sm text-blue-950 flex items-center gap-1.5">
+                                <span>⭐</span>
+                                <span>${data.year}년 대표 굵직한 핵심 사건</span>
+                            </h4>
+                            <span class="text-xs text-blue-600 bg-white px-2 py-0.5 rounded-md border border-blue-100 font-medium">주요 선별 ${highlights.length}선</span>
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            ${highlights.map(h => `
+                                <div class="bg-white p-3.5 rounded-lg border border-blue-100 shadow-2xs flex flex-col justify-between hover:border-blue-300 transition-colors">
+                                    <div class="flex items-center justify-between gap-2 mb-1.5">
+                                        <span class="text-xs font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded">${h.date || '그해 연중'}</span>
+                                        <span class="text-[11px] text-gray-500 font-medium">${h.type || '주요 사건'}</span>
+                                    </div>
+                                    <p class="text-sm font-semibold text-gray-800 leading-snug">${escapeHtml(h.text)}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            // 전체 사건 목록 HTML
+            let listHtml = '';
+            if (displayList.length === 0) {
+                listHtml = `
+                    <div class="py-8 text-center text-gray-400 bg-gray-50/80 rounded-lg border border-dashed border-gray-200">
+                        <p class="text-sm">검색 조건에 맞는 사건 기록이 없습니다.</p>
+                    </div>
+                `;
+            } else {
+                listHtml = `
+                    <div class="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
+                        ${displayList.map(item => `
+                            <div class="bg-white hover:bg-gray-50/80 p-3 rounded-lg border border-gray-100 flex items-start gap-3 transition-colors">
+                                <div class="shrink-0 flex flex-col items-start gap-1">
+                                    <span class="text-xs font-bold text-gray-700 bg-gray-100 px-2 py-0.5 rounded whitespace-nowrap">${item.date || '연중'}</span>
+                                    <span class="text-[10px] font-medium px-1.5 py-0.2 border rounded whitespace-nowrap ${item.badgeClass}">${item.category}</span>
+                                </div>
+                                <div class="text-sm text-gray-800 leading-relaxed break-words flex-1">
+                                    ${escapeHtml(item.text)}
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+
+            wikiContentDiv.innerHTML = `
+                <!-- 1. 시대 배경 및 개요 -->
+                ${data.summary ? `
+                    <div class="text-xs text-gray-600 bg-gray-50 p-3.5 rounded-lg border border-gray-200/80 flex items-start gap-2.5">
+                        <span class="text-base leading-none">📖</span>
+                        <div class="leading-relaxed">
+                            <strong class="text-gray-800">${data.year}년 개요:</strong> ${escapeHtml(data.summary)}
+                        </div>
+                    </div>
+                ` : ''}
+
+                <!-- 2. 그해 굵직한 핵심 사건 Top (하이라이트) -->
+                ${highlightsHtml}
+
+                <!-- 3. 타임라인 컨트롤 바 (필터 및 검색) -->
+                <div class="pt-2">
+                    <div class="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 mb-3">
+                        <!-- 필터 탭 -->
+                        <div class="flex items-center gap-1.5 text-xs bg-gray-100 p-1 rounded-lg">
+                            <button onclick="setWikiFilter('all')" class="px-3 py-1.5 rounded-md font-semibold transition-all cursor-pointer ${activeWikiFilter === 'all' ? 'bg-white text-gray-900 shadow-2xs' : 'text-gray-600 hover:text-gray-900'}">
+                                전체 (${(events.length + culture.length)})
+                            </button>
+                            <button onclick="setWikiFilter('event')" class="px-3 py-1.5 rounded-md font-semibold transition-all cursor-pointer ${activeWikiFilter === 'event' ? 'bg-white text-blue-700 shadow-2xs' : 'text-gray-600 hover:text-gray-900'}">
+                                🏛️ 정세·사건 (${events.length})
+                            </button>
+                            <button onclick="setWikiFilter('culture')" class="px-3 py-1.5 rounded-md font-semibold transition-all cursor-pointer ${activeWikiFilter === 'culture' ? 'bg-white text-purple-700 shadow-2xs' : 'text-gray-600 hover:text-gray-900'}">
+                                🎭 사회·문화 (${culture.length})
+                            </button>
+                        </div>
+
+                        <!-- 검색창 -->
+                        <div class="relative sm:w-60">
+                            <input type="text" id="wikiSearchInput" value="${escapeHtml(wikiSearchQuery)}" oninput="handleWikiSearch(this.value)" 
+                                   placeholder="사건 키워드 검색..." 
+                                   class="w-full text-xs bg-gray-50 border border-gray-200 rounded-lg pl-8 pr-3 py-1.5 focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                            <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs">🔍</span>
+                        </div>
+                    </div>
+
+                    <!-- 4. 상세 타임라인 사건 리스트 -->
+                    ${listHtml}
+                </div>
+
+                <!-- 5. 위키백과 바로가기 푸터 -->
+                <div class="pt-4 border-t border-gray-100 flex flex-col sm:flex-row justify-between items-center gap-2">
+                    <p class="text-xs text-gray-400">자료 출처: 한국어 위키백과 (${data.year}년 문서)</p>
+                    <a href="${data.pageUrl || `https://ko.wikipedia.org/wiki/${data.year}년`}" target="_blank" 
+                       class="inline-flex items-center gap-1 bg-gray-900 text-white text-xs font-semibold px-4 py-2 rounded-lg hover:bg-gray-800 transition-colors shadow-2xs cursor-pointer">
+                       <span>위키백과 ${data.year}년 전체 문서 보기</span>
+                       <span>↗</span>
+                    </a>
+                </div>
+            `;
+        }
+
+        function setWikiFilter(filter) {
+            activeWikiFilter = filter;
+            if (currentWikiData) {
+                renderWikiDashboard(currentWikiData);
+            }
+        }
+
+        function handleWikiSearch(query) {
+            wikiSearchQuery = query;
+            if (currentWikiData) {
+                renderWikiDashboard(currentWikiData);
+                // 포커스 유지
+                const inputEl = document.getElementById('wikiSearchInput');
+                if (inputEl) {
+                    inputEl.focus();
+                    inputEl.selectionStart = inputEl.selectionEnd = inputEl.value.length;
+                }
+            }
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return str
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
         }
 
         slider.addEventListener('input', (e) => updateDashboard(e.target.value));
