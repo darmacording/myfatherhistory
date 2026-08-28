@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>내 나이때 나의 아버지</title>
+    <meta name="description" content="구글 시트 실시간 편집 및 역사 동기화 대시보드">
+    <meta property="og:title" content="내 나이때 나의 아버지">
+    <meta property="og:description" content="구글 시트 실시간 편집 및 역사 동기화 대시보드">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <style>
         body { font-family: 'Pretendard', -apple-system, sans-serif; }
@@ -17,9 +20,17 @@
                 <h1 class="text-2xl font-bold text-gray-900">👨 내 나이때 나의 아버지 👦</h1>
                 <p class="text-sm text-gray-500 mt-1">구글 시트 실시간 편집 및 역사 동기화 대시보드</p>
             </div>
-            <div class="flex gap-4 text-xs bg-gray-100 p-3 rounded-lg border border-gray-200">
-                <div>👴 <strong>아버지:</strong> 1947년생</div>
-                <div>🧑 <strong>나:</strong> 1973년생</div>
+            <div class="flex flex-wrap items-center gap-3">
+                <div class="flex items-center gap-3 text-xs bg-gray-100 py-2 px-3 rounded-lg border border-gray-200 text-gray-700">
+                    <div>👴 <strong>아버지:</strong> 1947년생</div>
+                    <span class="text-gray-300">|</span>
+                    <div>🧑 <strong>나:</strong> 1973년생</div>
+                </div>
+                <div id="myCurrentAgeBadge" class="flex items-center gap-2 bg-blue-600 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-xs">
+                    <span>🧑 내 현재 나이:</span>
+                    <span id="currentMyAgeText" class="text-sm font-bold bg-white text-blue-700 px-2 py-0.5 rounded shadow-2xs">--세</span>
+                    <span id="currentYearNote" class="text-blue-200 text-[11px] font-normal"></span>
+                </div>
             </div>
         </div>
     </header>
@@ -144,7 +155,22 @@
         const wikiTotalCountBadge = document.getElementById('wikiTotalCountBadge');
         const editSection = document.getElementById('editSection');
 
+        function updateCurrentAgeHeader() {
+            const currentYear = new Date().getFullYear();
+            const myBirthYear = 1973;
+            const currentAge = currentYear - myBirthYear;
+            const currentMyAgeText = document.getElementById('currentMyAgeText');
+            const currentYearNote = document.getElementById('currentYearNote');
+            if (currentMyAgeText) {
+                currentMyAgeText.innerText = `${currentAge}세`;
+            }
+            if (currentYearNote) {
+                currentYearNote.innerText = `(${currentYear}년 기준)`;
+            }
+        }
+
         async function init() {
+            updateCurrentAgeHeader();
             if (!GOOGLE_SCRIPT_URL || GOOGLE_SCRIPT_URL.includes("YOUR_GOOGLE_APPS_SCRIPT")) {
                 fatherEventDiv.innerHTML = "<span class='text-red-500 font-medium'>⚠️ 코딩 상단에 구글 웹 앱 URL 주소를 넣어주셔야 시트와 연결됩니다!</span>";
                 myEventDiv.innerHTML = "위의 안내에 따라 1단계 설정을 먼저 마쳐주세요.";
